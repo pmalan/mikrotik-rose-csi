@@ -1,0 +1,45 @@
+# Sample StorageClass — NFS protocol volumes (Btrfs subvolume mounts).
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/ (the
+# management transport lives in the config CR, not here).
+#
+# WARNING: same name as manifests/storage/storageclass-nfs.yaml — applying
+# this overwrites the live class. Rename before applying if you want both.
+#
+# "protocol: nfs" provisions a Btrfs subvolume on the pool filesystem
+# selected by the CR (spec.nfsStorage / nfsExportRoot / nfsSubvol) instead
+# of a RouterOS disk entry: NO /disk writes at all (even a no-op /disk/set
+# on a live entry triggers umount/remount of the running export). Node
+# attach is a plain NFS mount of
+# <targetPortal host>:/<nfsExportRoot>/<nfsSubvol>/<name>.
+#
+# REQUIREMENTS:
+#   - The pool filesystem must already exist on the router and be NFS-exported
+#     (physical disk with nfs-sharing=yes). The driver never creates or
+#     modifies disk-table entries for NFS volumes.
+#   - PVCs must use volumeMode: Filesystem (the default). Block-mode NFS is
+#     rejected loudly (InvalidArgument) at stage+publish: there is no raw
+#     device behind an NFS subvolume.
+#   - Capacity is soft-accounted in the MikrotikRoseCapacityRegistry CR
+#     (driver-owned, default name nfs-capacity) — observed state, not a
+#     hard limit; degraded (size unknown) outside a cluster, everything
+#     still works.
+#
+# Access modes: RouterOS NFS accepts multiple client mounts of one subvolume,
+# so RWX works at the transport level; the driver forces cache-bypass mount
+# options (noac,actimeo=0,lookupcache=none) for multi-node writer modes.
+# Concurrent guest writes to one RWX volume remain the user's responsibility
+# (no clustered filesystem).
+#
+# Policy fields mirror storageclass-iscsi.yaml (Immediate binding, no
+# expansion). This class is intentionally NOT the cluster default.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-nfs
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+parameters:
+  protocol: nfs

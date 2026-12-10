@@ -1,0 +1,31 @@
+# Sample StorageClass — iSCSI protocol volumes (the driver's default).
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/ (the
+# management transport lives in the config CR, not here).
+#
+# WARNING: same name as manifests/storage/storageclass.yaml — applying this
+# overwrites the live class. Rename before applying if you want both.
+#
+# The driver reads exactly ONE StorageClass parameter: "protocol". This class
+# leaves it unset, which means iSCSI: CreateVolume adds a file-backed disk to
+# the /disk table with iscsi-export=yes, and the node plugin logs in via
+# iscsiadm. Everything else (capacity, fs, router/target settings) comes from
+# the MikrotikRoseStorage CR.
+#
+# Policy fields (rationale in manifests/storage/storageclass.yaml):
+#   volumeBindingMode: Immediate  — targets are RWX, so WFFC buys nothing and
+#                                  adds ~3 min controller-handoff latency per PVC
+#   allowVolumeExpansion: false  — RouterOS file disks are not expandable
+#                                  ("/disk/set size=" -> "bad parameter size")
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-iscsi
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+    storageclass.kubevirt.io/is-default-virt-class: "true"
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+# parameters: {}  — protocol unset => iSCSI

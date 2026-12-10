@@ -1,0 +1,12 @@
+[Unit]
+Description=Guest I/O continuity logger (NVMe-oF live-migration test)
+After=multi-user.target
+
+[Service]
+# Invoke via /bin/bash explicitly: ExecStart on a user script fails 203/EXEC
+# (see e2e/live-migration/README.md, Pitfalls #3).
+ExecStart=/bin/bash /home/rhel/iotest.sh
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+# The MikrotikRoseStorage CR is the driver's configuration source of truth.
+# Both the controller Deployment and the node DaemonSet watch this object and
+# hot-reload when it changes — no Secret mirror, no pod restarts. Edit it live
+# with `kubectl -n mikrotik-csi edit mikrotikrosestorages.storage.mikrotik.com
+# mikrotik-rose-storage` (changes take effect immediately), or change it here
+# and re-apply.
+#
+# NOTE: user/password are the RouterOS SSH credentials BOTH modes use: the
+# controller drives volume/snapshot lifecycle, and the node plugin discovers
+# the target names (iSCSI IQN / NVMe-oF NQN) per disk slot from the router's
+# disk table — the router is the single source of truth for target naming.
+# Adjust for your deployment.
+apiVersion: storage.mikrotik.com/v1
+kind: MikrotikRoseStorage
+metadata:
+  name: mikrotik-rose-storage
+  namespace: mikrotik-csi
+spec:
+  host: "10.0.1.1"
+  user: "csi"
+  password: "CHANGE_ME"
+  storage: "storage"
+  subvol: "k8s-vols"
+  namePrefix: "ocp"
+  targetPortal: "10.0.1.1:3260"
+  # Target names (iSCSI IQN, NVMe-oF/TCP NQN) are NOT configured here: the
+  # driver discovers them per disk slot via "/disk/print detail where
+  # slot=..." (properties iscsi-server-iqn / nvme-tcp-server-nqn). Whatever
+  # the router reports is authoritative.
+  # RouterOS NVMe-oF/TCP export port (disk property nvme-tcp-server-port,
+  # default 4420). The node connects to targetPortal's host on this port.
+  nvmeTCPPort: 4420
+  # Filesystem type the node plugin formats Filesystem-mode volumes with
+  # (ext4|ext3|ext2|xfs; ext3/ext2 requests are formatted as ext4). Block-mode
+  # volumes are handed to the workload raw and never formatted.
+  fsType: "ext4"
+  # RouterOS access transport: "ssh" (default, E2E-proven) or "api"
+  # (router's native API service on plaintext :8728). Hot-reloadable: flipping
+  # this swaps the transport on the next command, no pod restart.
+  transport: "ssh"
+  # --- NFS protocol (StorageClass mikrotik-rose-nfs, parameter protocol: nfs) ---
+  # The pool filesystem must already exist on the router and be NFS-exported
+  # (a physical disk with nfs-sharing=yes); the driver never touches the disk
+  # table for NFS volumes. Sample values below match the reference router's
+  # sata2 (TOSHIBA 512 GB) — adjust per deployment.
+  #
+  # nfsStorage is the BTRFS FS LABEL of the pool filesystem (the controller
+  # creates subvolumes with "/disk/btrfs/subvolume/add fs=<label> ...").
+  # The label is NOT necessarily the disk name: physical sata2 carries
+  # fs-label "sata1" on the reference router (verified live, do not "fix").
+  nfsStorage: "sata1"
+  # nfsExportRoot is the router's MOUNT-POINT of the NFS-exported pool
+  # filesystem; node mount sources are
+  # <targetPortal host>:/<nfsExportRoot>/<subvolume-path>. For sata2 the
+  # mount-point is "sata2".
+  nfsExportRoot: "sata2"
+  # nfsSubvol is the top-level subvolume tree for NFS volumes on the pool fs.
+  nfsSubvol: "k8s-nfs-vols"
+  # nfsMountOptions: leave unset/empty for access-mode-derived options
+  # (multi-node writer modes force noac,actimeo=0,lookupcache=none;
+  # single-node modes keep kernel defaults). A non-empty value replaces the
+  # derived set entirely.

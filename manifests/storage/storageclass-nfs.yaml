@@ -1,0 +1,48 @@
+# StorageClass for NFS volumes from the Mikrotik ROSE CSI driver.
+#
+# This is the mount-mode sibling of storageclass.yaml (iSCSI) and
+# storageclass-nvme.yaml: "protocol: nfs" reaches the driver as a
+# CreateVolume parameter, which provisions a Btrfs subvolume on the
+# pool filesystem selected by the CR (spec.nfsStorage) instead of a
+# RouterOS disk entry. Node attach is a plain NFS mount of
+# <router>:/<spec.nfsExportRoot>/<subvolume-path> — no iscsiadm, no
+# /dev/nvme-fabrics, no block device.
+#
+# REQUIREMENTS:
+#   - The pool filesystem must already exist on the router and be
+#     NFS-exported (a physical disk with nfs-sharing=yes, e.g. sata2 or
+#     sata4 on the reference router). The driver NEVER creates or modifies
+#     disk-table entries for NFS volumes — not even a no-op /disk/set,
+#     which would trigger a umount/remount of the live export.
+#   - PVCs must use volumeMode: Filesystem (the default). Block-mode
+#     NFS volumes are rejected loudly at stage/publish: there is no raw
+#     device behind an NFS subvolume.
+#
+# Access modes: RouterOS NFS accepts multiple client mounts of one
+# subvolume, so RWX works at the transport level (the driver forces
+# cache-bypass mount options — noac,actimeo=0,lookupcache=none — for
+# multi-node writer modes). Concurrent guest writes to one RWX LUN
+# remain the user's responsibility (no clustered filesystem), same as
+# the iSCSI/NVMe RWX story.
+#
+# volumeBindingMode is deliberately Immediate, same as the other classes
+# (see storageclass.yaml for the WFFC latency rationale).
+#
+# allowVolumeExpansion: false mirrors the other classes: RouterOS file
+# disks are not expandable, and the driver has no ControllerExpandVolume.
+# CDI Filesystem-mode clones of this class need the per-SC
+# filesystemOverhead: 0 patch (see storageclass.yaml for the exact
+# hyperconverged patch command).
+#
+# This class is intentionally NOT the cluster default: workloads must opt
+# in by naming it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-nfs
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+parameters:
+  protocol: nfs

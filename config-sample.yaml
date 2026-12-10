@@ -1,0 +1,37 @@
+# LEGACY reference for Mikrotik Rose CSI driver configuration field names.
+# The driver does NOT read this file: in-cluster config comes from the
+# MikrotikRoseStorage CR (manifests/config/operator-config.yaml, watched and
+# hot-reloaded); outside a cluster it comes from MIKROTIK_* env vars
+# (run-driver.sh). Keep this file's values in sync with those sources.
+
+# SSH connection settings
+ssh:
+  host: "10.0.1.1"
+  port: 22
+  username: "admin"
+  password: "YOUR_PASSWORD"
+
+# Storage parameters
+storage:
+  filesystem_label: "storage"      # Btrfs filesystem label
+  subvolume_path: "k8s-vols"       # Path to store volumes
+  name_prefix: "ocp"               # Prefix for volume names
+
+# iSCSI settings
+# Target names (IQN/NQN) are not configured: the driver discovers them per
+# disk slot from the router ("/disk/print detail where slot=...", properties
+# iscsi-server-iqn / nvme-tcp-server-nqn). The router is the source of truth.
+iscsi:
+  target_portal: "10.0.1.1:3260"
+
+# NVMe-oF/TCP settings (selected per StorageClass with protocol: nvme-tcp)
+nvme:
+  tcp_port: 4420   # RouterOS NVMe-oF/TCP export port (disk property nvme-tcp-server-port)
+
+# Node-side filesystem handling (Filesystem-mode volumes only)
+node:
+  fs_type: "ext4"    # CR fsType / MIKROTIK_FS_TYPE; supported: ext4, ext3, ext2, xfs
+
+# Kubernetes/OpenShift settings
+kubernetes:
+  node_id: "mikrotik-rose-node"

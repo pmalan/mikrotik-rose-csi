@@ -1,0 +1,31 @@
+# Sample StorageClass — NVMe-oF/TCP protocol volumes.
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/ (the
+# management transport lives in the config CR, not here).
+#
+# WARNING: same name as manifests/storage/storageclass-nvme.yaml — applying
+# this overwrites the live class. Rename before applying if you want both.
+#
+# "protocol: nvme-tcp" reaches the driver as a CreateVolume parameter: it
+# switches the RouterOS export flag to nvme-tcp-export=yes and makes the node
+# plugin connect via raw writes to /dev/nvme-fabrics + sysfs (no nvme-cli on
+# RHCOS). The Btrfs subvolume layout — and therefore snapshots — is identical
+# to the iSCSI class; only the node-side attach path differs.
+#
+# RouterOS exposes each NVMe-oF/TCP-exported disk as its own subsystem with
+# NQN "nqn.2000-02.com.mikrotik:<slot>" on port 4420 (CR nvmeTCPPort /
+# MIKROTIK_NVME_PORT). Target names are discovered, never configured.
+#
+# Policy fields mirror storageclass-iscsi.yaml (Immediate binding, no
+# expansion) — same rationale. This class is intentionally NOT the cluster
+# default: workloads opt in by naming it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-nvme
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+parameters:
+  protocol: nvme-tcp

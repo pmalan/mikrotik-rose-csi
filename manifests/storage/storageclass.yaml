@@ -1,0 +1,44 @@
+# StorageClass for the Mikrotik ROSE CSI driver (iSCSI transport).
+#
+# The provisioner is the driver's CSI driver name (driver/config.go DriverName).
+# The driver reads exactly one StorageClass parameter, "protocol" (this class
+# leaves it unset, which means iSCSI; storageclass-nvme.yaml sets it to
+# nvme-tcp). Everything else — capacity, filesystem, router/target settings —
+# comes from the MikrotikRoseStorage CR or MIKROTIK_* env vars, so this class
+# otherwise only carries policy fields.
+#
+# volumeBindingMode is deliberately Immediate, not WaitForFirstConsumer: the
+# driver's iSCSI targets are RWX (the router allows multiple sessions), so
+# topological binding buys nothing, while WFFC leaves every PVC (including
+# CDI's tmp-pvc and VM disk PVCs) Pending until some controller creates a
+# consumer pod — measured at ~3 minutes of pure controller-handoff latency
+# per clone. Immediate binds the PVC as soon as it is created.
+#
+# allowVolumeExpansion is deliberately false: RouterOS cannot grow file-backed
+# disks ("/disk/set size=" -> "bad parameter size" for type=file), and the
+# driver deliberately does not implement a lying ControllerExpandVolume.
+#
+# Note for CDI Filesystem-mode clone DataVolumes: CDI inflates the target
+# request by filesystemOverhead (6% by default; 1Gi -> 1138166334). With the
+# default overhead the inflated request exceeds the snapshot's restore size, so
+# CDI needs either expansion (unavailable here) or falls back to slow
+# host-assisted copy (~3.5 min). Setting the per-SC overhead to 0 removes the
+# inflation and restores the fast snapshot smart-clone (verified: clone Succeeded
+# in <30s with allowVolumeExpansion false):
+#
+#   oc patch hyperconverged kubevirt-hyperconverged -n openshift-cnv \
+#     --type=merge -p '{"spec":{"storage":{"filesystemOverhead":{"storageClass":{"mikrotik-rose-iscsi":"0"}}}}}'
+#
+# (HCO propagates it to the CDI CR and then to the CDIConfig status; direct
+# edits of the CDIConfig spec are reverted by the CDI controller.)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-iscsi
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+    storageclass.kubevirt.io/is-default-virt-class: "true"
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false

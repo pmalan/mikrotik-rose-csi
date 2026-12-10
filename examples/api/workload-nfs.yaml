@@ -1,0 +1,63 @@
+# Sample workload — NFS volumes (StorageClass mikrotik-rose-nfs).
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/.
+#
+# RWX demo: RouterOS NFS accepts multiple client mounts of one subvolume, so
+# the two replicas share one claim from two hosts (access-modes E2E suite:
+# 24/24 across all three protocols). Each replica writes its OWN file —
+# concurrent guest writes to the SAME file across hosts remain the user's
+# responsibility (no clustered filesystem).
+#
+# Node attach is a plain mount.nfs of
+# <targetPortal host>:/<nfsExportRoot>/<nfsSubvol>/<name> — no block device.
+# Multi-node writer modes get driver-forced cache-bypass mount options
+# (noac,actimeo=0,lookupcache=none); single-node modes keep kernel defaults.
+#
+# volumeMode MUST be Filesystem (the default). Block-mode NFS is rejected
+# loudly (InvalidArgument) at stage+publish — there is no raw device behind
+# an NFS subvolume. Do not set volumeMode: Block on this class.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rose-example-nfs-pvc
+  namespace: mikrotik-csi
+spec:
+  storageClassName: mikrotik-rose-nfs
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rose-example-nfs
+  namespace: mikrotik-csi
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: rose-example-nfs
+  template:
+    metadata:
+      labels:
+        app: rose-example-nfs
+    spec:
+      containers:
+      - name: writer
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "hello from $(hostname) at $(date)" > /data/writer-$(hostname).txt
+          echo "shared volume contents:"; ls -la /data
+          sleep 3600
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: rose-example-nfs-pvc

@@ -1,0 +1,21 @@
+# Dedicated root-disk clone for a test VM: VolumeSnapshot source → SC
+# mikrotik-rose-nvme. Give EACH test VM its own clone — never share one PVC
+# between VMs (README.md, Pitfalls #2). The snapshot's restore size must match
+# the requested storage (filesystemOverhead: 0 per SC keeps the CDI planner on
+# the fast snapshot-clone strategy).
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: DataVolume
+metadata:
+  name: vm-nvme-test-rootdisk
+  namespace: vms
+spec:
+  source:
+    snapshot:
+      namespace: vms
+      name: vm1-rootdisk-nvme-src   # any VolumeSnapshot of a volume on SC mikrotik-rose-nvme
+  storage:
+    resources:
+      requests:
+        storage: 30Gi
+    storageClassName: mikrotik-rose-nvme
+    volumeMode: Block

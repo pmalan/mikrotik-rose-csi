@@ -1,0 +1,19 @@
+# The capacity registry instance for NFS volume accounting. The driver's
+# controller creates/owns this object (ensureCR at startup, NotFound
+# self-heal on every status mutation); shipping it here just makes the
+# single-shot `oc apply -k manifests/` complete and gives operators a
+# stable name to `kubectl get` / `kubectl describe`.
+#
+# Name must match the driver's expectation: "nfs-capacity" by default,
+# overridable with MIKROTIK_REGISTRY_CR_NAME. Namespace must be the
+# driver's own (MIKROTIK_CR_NAMESPACE / the SA projection).
+#
+# Do NOT edit status by hand — the controller owns it, and the startup
+# reconcile rewrites it from the router's subvolume table. Deleting the
+# whole object is safe: the controller recreates it (drift self-heals).
+apiVersion: storage.mikrotik.com/v1
+kind: MikrotikRoseCapacityRegistry
+metadata:
+  name: nfs-capacity
+  namespace: mikrotik-csi
+spec: {}

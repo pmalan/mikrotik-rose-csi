@@ -1,0 +1,71 @@
+# Sample configuration CR — RouterOS management transport: ssh (the shipped default).
+#
+# This is the ONLY file that differs between examples/ssh/ and examples/api/;
+# the StorageClasses and workloads in both folders are transport-agnostic.
+#
+# WARNING: the driver watches this CR by name (mikrotik-rose-storage in
+# mikrotik-csi) and hot-reloads on every change — applying this overwrites the
+# live configuration immediately, with no pod restarts. The canonical install
+# path is `oc apply -k manifests/`; treat this file as a reference to edit.
+#
+# transport: "ssh" — one SSH exec per RouterOS command over a single persistent
+# connection (driver/mikrotik.go). E2E-proven path; shipped as the default by
+# policy regardless of the transport-perf benchmark numbers.
+apiVersion: storage.mikrotik.com/v1
+kind: MikrotikRoseStorage
+metadata:
+  name: mikrotik-rose-storage
+  namespace: mikrotik-csi
+spec:
+  # --- RouterOS management connection (required) ---
+  host: "10.0.1.1"          # Router management address
+  port: 22                   # SSH port. Ignored by the api transport, which
+                             # always dials the router's plaintext API service
+                             # on :8728 (TLS/8729 deliberately out of scope).
+  user: "csi"                # CHANGE ME
+  password: "CHANGE_ME"      # CHANGE ME — used by BOTH modes: the controller
+                             # drives volume/snapshot lifecycle, and the node
+                             # plugin dials the router to discover target names
+                             # (IQN/NQN) per disk slot.
+  transport: "ssh"            # "ssh" (default) | "api". Hot-reloadable:
+                             # flipping this swaps the transport on the next
+                             # command, no pod restart.
+  # --- Btrfs layout (block protocols: iscsi / nvme-tcp) ---
+  storage: "storage"          # BTRFS filesystem LABEL holding the volume disks
+  subvol: "k8s-vols"          # Top-level subvolume tree for volume subvolumes
+  namePrefix: "ocp"           # Volume slot name prefix (<prefix>-<volumeId>)
+  targetPortal: "10.0.1.1:3260"  # iSCSI portal host:port nodes log into
+  # Target names (iSCSI IQN, NVMe-oF/TCP NQN) are NOT configured here: the
+  # driver discovers them per disk slot via "/disk/print detail where slot=..."
+  # (properties iscsi-server-iqn / nvme-tcp-server-nqn). Whatever the router
+  # reports is authoritative — do not reintroduce locally derived target names.
+  nvmeTCPPort: 4420           # RouterOS NVMe-oF/TCP export port (disk property
+                               # nvme-tcp-server-port); nodes connect to the
+                               # targetPortal's HOST on this port.
+  fsType: "ext4"              # Filesystem-mode format type (ext4|ext3|ext2|xfs;
+                               # ext3/ext2 requests are formatted as ext4).
+                               # Block-mode volumes are handed to the workload raw.
+  # --- NFS protocol (StorageClass mikrotik-rose-nfs, parameter protocol: nfs) ---
+  # The pool filesystem must ALREADY exist on the router and be NFS-exported
+  # (a physical disk with nfs-sharing=yes). The driver never writes the /disk
+  # table for NFS volumes — not even a no-op /disk/set, which would trigger a
+  # umount/remount of the live export.
+  #
+  # nfsStorage is the BTRFS FS LABEL of the pool filesystem (the controller
+  # creates subvolumes with "/disk/btrfs/subvolume/add fs=<label> ...").
+  # The label is NOT necessarily the disk name: physical disk sata2 carries
+  # fs-label "sata1" on the reference router (live-verified, do not "fix"
+  # the mismatch — fs= matches the label, nodes mount from the mount-point).
+  nfsStorage: "sata1"
+  # nfsExportRoot is the router's MOUNT-POINT of the NFS-exported pool
+  # filesystem; node mount sources are
+  # <targetPortal host>:/<nfsExportRoot>/<nfsSubvol>/<name>.
+  nfsExportRoot: "sata2"
+  # nfsSubvol is the top-level subvolume tree for NFS volumes on the pool fs.
+  nfsSubvol: "k8s-nfs-vols"
+  # nfsMountOptions: leave unset/empty for access-mode-derived options
+  # (multi-node writer modes force noac,actimeo=0,lookupcache=none; single-node
+  # modes keep kernel defaults — RouterOS serves NFS v4 only, the client's
+  # default 4.2 works, vers= is deliberately not pinned). A non-empty value
+  # replaces the derived set entirely.
+  # nfsMountOptions: ""

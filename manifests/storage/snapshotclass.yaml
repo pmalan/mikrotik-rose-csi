@@ -1,0 +1,11 @@
+# VolumeSnapshotClass for the Mikrotik ROSE CSI driver.
+#
+# deletionPolicy: Delete maps VolumeSnapshot deletion to the driver's
+# DeleteSnapshot RPC, which removes the read-only Btrfs subvolume
+# "<subvol>/snapshots/<prefix>-<snapshotId>" on the router.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: mikrotik-rose-snapshotclass
+driver: mikrotik-rose-csi
+deletionPolicy: Delete

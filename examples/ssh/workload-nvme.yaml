@@ -1,0 +1,62 @@
+# Sample workload — NVMe-oF/TCP volumes (StorageClass mikrotik-rose-nvme).
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/.
+#
+# RWX demo: RouterOS accepts multiple initiator sessions per NVMe-oF subsystem,
+# so the two replicas below share one claim from two hosts (the access-modes
+# E2E suite proves this on both block transports). Each replica writes its OWN
+# file — concurrent guest writes to the SAME file across hosts remain the
+# user's responsibility (no clustered filesystem).
+#
+# Node attach is raw I/O on /dev/nvme-fabrics + sysfs (no nvme-cli on RHCOS);
+# the fabrics controller connects on NodeStage. This is also the transport
+# used for the KubeVirt live-migration handoff test (e2e/live-migration/).
+#
+# volumeMode defaults to Filesystem (formatted with the CR's fsType). Block
+# mode works on this class too — it is what the live-migration E2E uses for
+# VM root disks.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rose-example-nvme-pvc
+  namespace: mikrotik-csi
+spec:
+  storageClassName: mikrotik-rose-nvme
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rose-example-nvme
+  namespace: mikrotik-csi
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: rose-example-nvme
+  template:
+    metadata:
+      labels:
+        app: rose-example-nvme
+    spec:
+      containers:
+      - name: writer
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          echo "hello from $(hostname) at $(date)" > /data/writer-$(hostname).txt
+          echo "shared volume contents:"; ls -la /data
+          sleep 3600
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: rose-example-nvme-pvc

@@ -1,0 +1,9 @@
+# Controlled live-migration trigger: the scheduler picks the target node.
+# Rename per run (nvme-handoff-test-1, -2, -3, ...) to keep history.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachineInstanceMigration
+metadata:
+  name: nvme-handoff-test-1
+  namespace: vms
+spec:
+  vmiName: vm-nvme-test

@@ -1,0 +1,48 @@
+# CDI StorageProfile for the mikrotik-rose-iscsi StorageClass.
+#
+# CDI auto-generates a StorageProfile per StorageClass, matched BY NAME
+# (profile "mikrotik-rose-iscsi" <-> SC "mikrotik-rose-iscsi"). The
+# auto-generated profile is not always what the smart-clone flow needs:
+# recreating the StorageClass made CDI regenerate this profile with
+# cloneStrategy "csi-snapshot"; the E2E-validated value for this driver is
+# "snapshot" (clone-from-snapshot without CDI's extra scratch handling).
+#
+# Shipping it here makes `oc apply -k manifests/` the deterministic restore
+# path: after any SC delete/recreate (volumeBindingMode is immutable) or any
+# CDI-driven regeneration, re-apply to put the validated spec back.
+#
+# NOTE: this object is CDI-owned in the live cluster (ownerReference to the
+# CDI CR, app.kubernetes.io/managed-by=cdi-controller labels). The manifest
+# intentionally carries only spec-relevant fields; `oc apply` merges them
+# into the live object and does not strip CDI's metadata.
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: StorageProfile
+metadata:
+  name: mikrotik-rose-iscsi
+spec:
+  # What the provisioner supports, per CDI's claim matching. The RWX/Block
+  # entry is what KubeVirt VM disks bind as; the driver's iSCSI targets are
+  # RWX (the RouterOS target accepts multiple sessions).
+  claimPropertySets:
+  - accessModes:
+    - ReadWriteMany
+    volumeMode: Block
+  - accessModes:
+    - ReadWriteOnce
+    volumeMode: Block
+  - accessModes:
+    - ReadWriteOnce
+    volumeMode: Filesystem
+  - accessModes:
+    - ReadOnlyMany
+    volumeMode: Block
+  - accessModes:
+    - ReadOnlyMany
+    volumeMode: Filesystem
+  # E2E-validated clone strategy for CDI smart-clone DataVolumes (see
+  # TODO.md 2026-12-07). CDI may regenerate this as "csi-snapshot".
+  cloneStrategy: snapshot
+  dataImportCronSourceFormat: pvc
+  # VolumeSnapshotClass shipped in snapshotclass.yaml; CDI uses it for
+  # snapshot-based cloning.
+  snapshotClass: mikrotik-rose-snapshotclass

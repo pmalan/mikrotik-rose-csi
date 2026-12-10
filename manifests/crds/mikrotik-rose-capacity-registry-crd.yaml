@@ -1,0 +1,73 @@
+# The capacity registry: driver-owned OBSERVED STATE for NFS volumes, kept in
+# a separate CRD from the config CR (MikrotikRoseStorage stays pure config).
+#
+# Why it exists: NFS volumes are Btrfs subvolumes of a pre-existing
+# NFS-exported router filesystem — they have NO entry in the RouterOS disk
+# table, so the driver has nothing to query for "how big is this volume"
+# (the iSCSI/NVMe path reads the size from the disk table on every
+# CreateVolume/CreateSnapshot). The registry is the driver's own accounting
+# of NFS volume capacities: controller mode records each provisioned volume
+# and reconciles the table against the router's subvolume list at startup.
+#
+# Semantics: SOFT accounting with warn semantics — there is deliberately no
+# hard quota. Every consumer treats a missing/zero entry as "size unknown"
+# and stays lenient, so the registry is best-effort by construction: if it
+# is deleted it is recreated by the controller (ensureCR at startup, plus
+# NotFound self-heal on every status mutation), and drift is healed by the
+# startup reconcile.
+#
+# The driver is the only writer of status (controller mode); node mode never
+# reads or writes it. The status subresource is enabled so the driver's
+# UpdateStatus calls are the only path that can change status.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mikrotikrosecapacityregistries.storage.mikrotik.com
+spec:
+  group: storage.mikrotik.com
+  versions:
+  - name: v1
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            description: "Reserved for future user-facing knobs (e.g. a hard quota). Empty for now; all driver-managed data lives in status."
+          status:
+            type: object
+            properties:
+              volumes:
+                type: array
+                description: "One entry per NFS volume the controller has provisioned. Entries with capacityBytes 0 are placeholders for router subvolumes the startup reconcile found but never observed a size for."
+                items:
+                  type: object
+                  properties:
+                    volumeID:
+                      type: string
+                      description: "CSI volume ID (PVC UID); empty for reconcile placeholders."
+                    slot:
+                      type: string
+                      description: "Driver slot name (the Btrfs subvolume's bare name)."
+                    capacityBytes:
+                      type: integer
+                      format: int64
+                      description: "Requested capacity in bytes; 0 = unknown."
+                  required:
+                  - slot
+              totalBytes:
+                type: integer
+                format: int64
+                description: "Sum of the recorded capacities (entries with unknown capacity contribute 0)."
+              lastReconciled:
+                type: string
+                description: "RFC3339 timestamp of the last startup reconcile."
+    served: true
+    storage: true
+    subresources:
+      status: {}
+  scope: Namespaced
+  names:
+    plural: mikrotikrosecapacityregistries
+    singular: mikrotikrosecapacityregistry
+    kind: MikrotikRoseCapacityRegistry

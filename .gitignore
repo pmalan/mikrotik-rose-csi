@@ -1,0 +1,11 @@
+# Go build output
+/dist/
+/mikrotik-rose-csi
+*.out
+
+# podman/local image artifacts
+podman-*
+*.swp
+
+# opencode session artifacts
+last.txt

@@ -1,0 +1,17 @@
+# Grants the operator ServiceAccount use of OpenShift's built-in nonroot-v2 SCC.
+# Note: this affects admission (SCC authorization) only. The current
+# "setgroups: Invalid argument" failure happens later, at container creation
+# time in the runtime, and is not fixed by this binding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mikrotik-rose-csi-operator-nonroot-v2
+  namespace: mikrotik-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:nonroot-v2
+subjects:
+- kind: ServiceAccount
+  name: mikrotik-rose-csi-operator
+  namespace: mikrotik-csi

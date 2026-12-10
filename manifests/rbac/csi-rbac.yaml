@@ -1,0 +1,67 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mikrotik-rose-csi-driver-role
+rules:
+# Required for CSI driver operations
+- apiGroups: [""]
+  resources: ["pods", "services", "endpoints", "persistentvolumeclaims", "persistentvolumes", "events"]
+  verbs: ["*"]
+- apiGroups: [""]
+  resources: ["namespaces"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["get", "list", "watch"]
+# CSI driver specific permissions
+- apiGroups: ["csi.storage.k8s.io"]
+  resources: ["csidrivers"]
+  verbs: ["get", "list", "watch"]
+# The driver watches its own MikrotikRoseStorage CR for configuration
+# (controller AND node modes hot-reload from it; the CR is the config
+# source of truth, no Secret mirror).
+- apiGroups: ["storage.mikrotik.com"]
+  resources: ["mikrotikrosestorages"]
+  verbs: ["get", "list", "watch"]
+# Required by the csi-snapshotter sidecar: it watches VolumeSnapshot/
+# VolumeSnapshotContent objects and drives CreateSnapshot/DeleteSnapshot.
+- apiGroups: ["snapshot.storage.k8s.io"]
+  resources: ["volumesnapshots", "volumesnapshots/status", "volumesnapshotcontents", "volumesnapshotcontents/status", "volumesnapshotclasses", "volumesnapshotclasses/status"]
+  verbs: ["*"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "daemonsets", "replicasets"]
+  verbs: ["*"]
+# For SSH connections and low-level access
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mikrotik-rose-csi-driver-rolebinding
+subjects:
+- kind: ServiceAccount
+  name: mikrotik-rose-csi-operator
+  namespace: mikrotik-csi
+roleRef:
+  kind: ClusterRole
+  name: mikrotik-rose-csi-driver-role
+  apiGroup: rbac.authorization.k8s.io
+---
+# The node DaemonSet runs under its own SA (mikrotik-rose-csi-node, created
+# in node/node-daemonset.yaml) and needs read access to the
+# MikrotikRoseStorage CR: node-mode config (iSCSI portal, IQN prefix, slot
+# naming) is sourced from the CR and hot-reloaded like the controller's.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mikrotik-rose-csi-node-rolebinding
+subjects:
+- kind: ServiceAccount
+  name: mikrotik-rose-csi-node
+  namespace: mikrotik-csi
+roleRef:
+  kind: ClusterRole
+  name: mikrotik-rose-csi-driver-role
+  apiGroup: rbac.authorization.k8s.io

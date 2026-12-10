@@ -1,0 +1,111 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mikrotik-rose-csi-node
+  namespace: mikrotik-csi
+---
+# Grants the node DaemonSet SA the privileged SCC so it can
+# log into iSCSI targets, format and mount volumes on the host.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mikrotik-rose-csi-node-privileged
+  namespace: mikrotik-csi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:privileged
+subjects:
+- kind: ServiceAccount
+  name: mikrotik-rose-csi-node
+  namespace: mikrotik-csi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: mikrotik-rose-csi-node
+  namespace: mikrotik-csi
+spec:
+  selector:
+    matchLabels:
+      app: mikrotik-rose-csi-node
+  template:
+    metadata:
+      labels:
+        app: mikrotik-rose-csi-node
+    spec:
+      serviceAccountName: mikrotik-rose-csi-node
+      hostNetwork: true
+      # No nodeSelector here on purpose: DaemonSets schedule onto every
+      # schedulable node by default, and OpenShift control-plane nodes carry
+      # the node-role.kubernetes.io/master taint, so the pod naturally lands
+      # on worker nodes only. Hardcoding node-role.kubernetes.io/worker=""
+      # would silently schedule zero pods on clusters where that label is
+      # absent. The pod mounts host /dev and /etc/iscsi, so it must stay
+      # privileged — deliberately NOT hardened to match the operator.
+      containers:
+      # Registers the node plugin with kubelet over the socket the driver
+      # creates in /csi (shared hostPath volume).
+      - name: node-driver-registrar
+        image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.1
+        args:
+        - --csi-address=/csi/csi.sock
+        - --kubelet-registration-path=/var/lib/kubelet/plugins/mikrotik-rose-csi/csi.sock
+        - --v=2
+        volumeMounts:
+        - name: plugin-dir
+          mountPath: /csi
+        - name: registration-dir
+          mountPath: /registration
+        securityContext:
+          privileged: true
+      - name: node-driver
+        image: quay.io/pmalan_rhh/mikrotik-rose-csi:latest
+        args: ["node"]
+        securityContext:
+          privileged: true
+        env:
+        - name: NODE_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        # Driver config (router host/creds, iSCSI portal, IQN prefix, NFS
+        # pool fs) comes from the MikrotikRoseStorage CR, watched and
+        # hot-reloaded by the driver itself. No Secret/env mirror: the CR is
+        # the single source of truth. Node mode DIALS the router with the
+        # CR's credentials to discover target names (iSCSI IQN / NVMe-oF
+        # NQN) per disk slot — the router is the single source of truth for
+        # target naming; NFS volumes skip discovery entirely (no disk entry).
+        volumeMounts:
+        - name: plugin-dir
+          mountPath: /csi
+        - name: pods-mount-dir
+          mountPath: /var/lib/kubelet
+          mountPropagation: Bidirectional
+        - name: iscsi-dir
+          mountPath: /etc/iscsi
+        - name: dev-dir
+          mountPath: /dev
+      volumes:
+      - name: plugin-dir
+        hostPath:
+          path: /var/lib/kubelet/plugins/mikrotik-rose-csi
+          type: DirectoryOrCreate
+      # The registrar listens on /registration/<driver>-reg.sock, which the
+      # kubelet's plugin registration path expects on the host.
+      - name: registration-dir
+        hostPath:
+          path: /var/lib/kubelet/plugins_registry
+          type: DirectoryOrCreate
+      - name: pods-mount-dir
+        hostPath:
+          path: /var/lib/kubelet
+          type: Directory
+      - name: iscsi-dir
+        hostPath:
+          path: /etc/iscsi
+          type: DirectoryOrCreate
+      - name: dev-dir
+        hostPath:
+          path: /dev
+          type: Directory

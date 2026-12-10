@@ -1,0 +1,225 @@
+= Mikrotik Rose Storage CSI — Implementation Reference
+:toc: left
+
+Provide an easy way for Kubernetes to interact and use resources on a Mikrotik Router's ROSE Storage.
+
+Implementation reference: the RouterOS CLI command templates for volume/snapshot/clone operations, target-name discovery, and the node-side attach sequences (iSCSI, NVMe-oF/TCP, NFS). The test-asserted sequences in `driver/controller_test.go` are the authoritative spec — keep this document in sync with any change to the command code. The user-facing overview lives in README.md.
+
+== Naming and identifiers
+
+The driver derives every RouterOS-side name from the CSI-supplied name; there is no user-facing naming configuration beyond the prefix.
+
+[cols="1,2",options="header"]
+|===
+| Term | Meaning
+
+| `name`
+| The CO-supplied PVC/VolumeSnapshot name (CSI `CreateVolumeRequest.name` / `CreateSnapshotRequest.name`).
+
+| `volumeId` / `snapshotId`
+| Plugin-generated deterministic ID: first 32 hex chars of `sha256(name)` (`driver/controller.go` `deterministicID`). Idempotent retries of the same name land on the same ID.
+
+| `prefix`
+| Configured subvolume/name prefix (e.g. `ocp`).
+
+| `slot`
+| The RouterOS disk slot name: `{{prefix}}-{{volumeId}}`. RouterOS caps slot names at 32 characters; when the combination would exceed that, the volume ID is truncated and a deterministic 8-hex-char sha256 fingerprint of the FULL ID is appended so distinct IDs still map to distinct slots (`driver/config.go` `Slot`). Controller and node compute the same name through this single chokepoint.
+
+| `storage`
+| The Btrfs filesystem label on the ROSE node (e.g. `storage`).
+
+| `subvol`
+| The driver's top-level subvolume holding all volume subvolumes (e.g. `k8s-vols`).
+
+| `nfsStorage` / `nfsExportRoot` / `nfsSubvol`
+| NFS-pool config (CR-only knobs, no block-path equivalent): `nfsStorage` is the btrfs **fs-label** of the pre-existing NFS-exported pool filesystem (the `fs=` value), `nfsExportRoot` is that disk's **mount-point** (the node-side NFS export root), `nfsSubvol` (default `k8s-nfs-vols`) is the parent subvolume holding NFS volumes. Note the sample values deliberately differ (`nfsStorage: sata1` labels physical disk `sata2`) — the label is what `fs=` filters match, the mount-point is what nodes mount from. Do not "fix" the mismatch.
+|===
+
+RouterOS name-matching rules (E2E-verified on 7.25.2):
+
+* `name=` / `parent=` filter arguments compare the BARE (last) path element, not the full path: a subvolume stored at `k8s-vols/ocp-vol123` is matched by `name=ocp-vol123`, and `parent=ocp-vol123` resolves while `parent=k8s-vols/ocp-vol123` fails with "input does not match any value of parent". The `name=` argument of `subvolume/add` takes the full multi-element path, whose directory part must already exist.
+* Standalone `find` commands (`/disk/find`, `/disk/btrfs/subvolume/find`) are a complete no-op over SSH exec on 7.25.2 (empty output, rc=0), while `print where` works. All existence checks therefore use `print where`. The `[find ...]` form *inside* `remove` commands works over SSH exec and is used as such below.
+
+== RouterOS CLI sequences (controller)
+
+The NVMe-oF/TCP transport (`protocol: nvme-tcp` StorageClass parameter) uses the **identical** sequences below — snapshots, clones, and deletes are protocol-agnostic. The only difference is the export flag on the `/disk/add` lines: `nvme-tcp-export=yes` instead of `iscsi-export=yes`. See README.md ("StorageClass Options" → "`protocol`: `iscsi` / `nvme-tcp` / `nfs`") for the node-side connect path, and README.md ("KubeVirt / OpenShift Notes" → "NVMe-oF live-migration handoff") + `e2e/live-migration/` for the E2E-verified NVMe-oF handoff during KubeVirt live migration.
+
+The NFS transport (`protocol: nfs`) deliberately **diverges**: it writes no `/disk` entries at all (subvolume-only provisioning — even a no-op `/disk/set` on a live disk entry triggers umount/remount of the running export). Its sequences are documented in the <<NFS,NFS>> section below.
+
+=== CreateVolume
+
+Fresh volume (no content source). Command order below is the actual order in `driver/controller.go`:
+
+[source,routeros]
+----
+/disk/print detail where slot="{{ slot }}"                        # capacity check: the router's disk table rejects a same-name volume with a DIFFERENT size (AlreadyExists); same size succeeds idempotently
+/disk/btrfs/subvolume/print where name="{{ subvol }}"               # parent subvolume exists?
+/disk/btrfs/subvolume/add fs={{ storage }} name="{{ subvol }}"      # ...if not (AlreadyExists tolerated)
+/disk/btrfs/subvolume/print where name="{{ slot }}"                  # volume subvolume exists? (BARE name= match)
+/disk/btrfs/subvolume/add fs={{ storage }} name="{{ subvol }}/{{ slot }}"   # ...if not
+/disk/print detail where slot="{{ slot }}"                           # disk export exists?
+/disk/add type=file file-path="{{ storage }}/{{ subvol }}/{{ slot }}/volume.img" file-size={{ sizeBytes }} slot="{{ slot }}" iscsi-export=yes   # ...if not
+/disk/print detail where slot="{{ slot }}"                           # target-name discovery (best-effort) → VolumeContext iqn/nqn echo
+----
+
+Clone volume (`volume_content_source` snapshot or volume). Source validation runs **first, before anything is created** (a missing source fails with `NotFound` and leaves no half-created volume behind); the check differs by source type:
+
+[source,routeros]
+----
+# snapshot source: /disk/btrfs/subvolume/print where name="{{ snapshotSlot }}"   # BARE name= match on the snapshot subvolume
+# volume source:   /disk/print detail where slot="{{ sourceSlot }}"              # the source volume's disk entry
+----
+
+Then the shared sequence (capacity check + ensure `{{ subvol }}` as above), with two differences — the volume subvolume is cloned from the parent, and `volume.img` arrives with the cloned subvolume so no `file-size=` is given:
+
+[source,routeros]
+----
+/disk/btrfs/subvolume/print where name="{{ slot }}"                                       # volume subvolume exists? (no)
+/disk/btrfs/subvolume/add fs={{ storage }} parent="{{ parentBareName }}" name="{{ subvol }}/{{ slot }}" read-only=no
+/disk/print detail where slot="{{ slot }}"                                                  # disk export exists? (no)
+/disk/add type=file file-path="{{ storage }}/{{ subvol }}/{{ slot }}/volume.img" slot="{{ slot }}" iscsi-export=yes
+/disk/print detail where slot="{{ slot }}"                                                    # target-name discovery (best-effort)
+----
+
+`parent=` is the BARE last path element of the source (snapshot parent or source-volume subvolume), per the name-matching rules above. A missing clone source fails with `NotFound` before anything is created; the request's `Volume.ContentSource` is echoed back in the response (external-provisioner rejects a nil ContentSource for a PVC with `spec.dataSource` and deletes the freshly created volume — endless provision/delete churn).
+
+=== DeleteVolume
+
+[source,routeros]
+----
+/disk/remove [find slot="{{ slot }}"]
+/disk/btrfs/subvolume/remove [find fs={{ storage }} name="{{ slot }}"]
+----
+
+Find-based removal is idempotent (an empty find removes nothing) and protocol-agnostic: `/disk/remove` tears down the disk entry whether it was exported over iSCSI or NVMe-oF/TCP. The second command removes the volume's subvolume (and with it `volume.img`).
+
+=== CreateSnapshot
+
+Snapshots are read-only Btrfs subvolumes living under `{{ subvol }}/snapshots` (a directory subvolume RouterOS requires to exist before a multi-element name can be created):
+
+[source,routeros]
+----
+/disk/print detail where slot="{{ slot }}"                       # source volume's provisioned size → SizeBytes (restoreSize)
+/disk/btrfs/subvolume/print where name="snapshots"                 # snapshots dir exists?
+/disk/btrfs/subvolume/add fs={{ storage }} name="{{ subvol }}/snapshots"   # ...if not
+/disk/btrfs/subvolume/print where name="{{ slot }}"                 # snapshot subvolume exists?
+/disk/btrfs/subvolume/add fs={{ storage }} parent="{{ sourceSlot }}" name="{{ subvol }}/snapshots/{{ slot }}" read-only=yes
+----
+
+Driver-side CSI semantics around these commands (see `driver/controller.go`):
+
+* The snapshot name collision rule (same name, different source volume ⇒ `AlreadyExists`) cannot be enforced by the router — read-only subvolumes carry no source metadata — so the mapping is tracked in a per-process `sync.Map` (best-effort strengthening, never a regression after controller restart).
+* The response sets `ReadyToUse: true`, `SourceVolumeId`, `CreationTime` (all spec-required), and `SizeBytes` from the source volume's router-reported size (0 = unknown, e.g. source not exported). CDI's smart-clone controller refuses to proceed without restoreSize.
+
+=== DeleteSnapshot
+
+[source,routeros]
+----
+/disk/btrfs/subvolume/remove [find fs={{ storage }} name="{{ slot }}"]
+----
+
+=== ValidateVolumeCapabilities
+
+The existence check is unified in `volumeExists`: the router's disk table first (`/disk/print detail where slot="{{ slot }}"`), then — only when no disk entry exists and an NFS pool fs is configured — the subvolume leg (bare `name=` match, gated on `nfsStorage` being set). NotFound when neither leg confirms the volume. All access modes are accepted: RouterOS iSCSI/NVMe-oF targets accept multiple initiator sessions per LUN, and NFS subvolume mounts are multi-host writable at the transport level (E2E-proven by the access-modes suite on all three protocols). Concurrent guest writes to one RWX volume remain the user's responsibility (no clustered filesystem).
+
+=== Unimplemented RPCs
+
+`ControllerPublishVolume`/`ControllerUnpublishVolume` return `Unimplemented` (attachment is node-side; the CSIDriver sets `attachRequired=false`). `ControllerExpandVolume` does not exist — RouterOS file disks are not expandable (`/disk/set size=` → `bad parameter size`), so user-initiated resize fails loudly with Unimplemented by design. The shipped StorageClasses set `allowVolumeExpansion: false` to match.
+
+== Target-name discovery
+
+Target names (IQN/NQN) are discovered, never configured: after ensuring a volume's disk exists, the driver queries `/disk/print detail where slot="{{ slot }}"` and reads the router's authoritative export names (`iscsi-server-iqn` / `nvme-tcp-server-nqn`) — the router's disk table is the single source of truth. This made the historical baseIQN gotcha structurally impossible: RouterOS exposes targets as `iqn.2000-02.com.mikrotik:<slot>` with a fixed prefix, and a locally derived baseIQN with extra segments used to break node login with `iscsiadm: No records found` — do not reintroduce locally derived target names.
+
+Details (`driver/targets.go`):
+
+* Controller mode echoes the discovered name into VolumeContext (`iqn`, or `nqn` + `trsvcid` for NVMe) for observability; discovery failure is non-fatal (the node plugin re-resolves at attach time).
+* Node mode uses the same resolver, so node pods also dial the router (the CR's SSH creds are used by BOTH modes).
+* Parser quirks handled: `print detail` wraps long quoted values across indented continuation lines (even over non-tty SSH), and prints sizes as space-separated digit groups with possible line wrapping — both are whitespace-flattened before parsing.
+* The per-slot cache is cleared on every CR hot-reload (a config swap may point at a different router).
+
+== Node-side attach sequences
+
+The node DaemonSet runs privileged on purpose (mounts host `/dev` and `/etc/iscsi`) — see `manifests/node/node-daemonset.yaml`.
+
+=== iSCSI (`driver/iscsi.go`)
+
+Attach (NodeStage/NodePublish) shells out to `iscsiadm`:
+
+[source]
+----
+iscsiadm --mode session                                        # active session for the IQN?
+iscsiadm --mode discoverydb --type sendtargets --portal {{ portal }} --discover   # populate node DB (login requires an existing record)
+iscsiadm --mode node --targetname {{ iqn }} --portal {{ portal }} --login
+----
+
+Device discovery matches `/dev/disk/by-path/*` entries against the normalized IQN, filtering out partitions via the sysfs `partition` attribute (RouterOS LUNs can carry a partition table; udev creates a by-path symlink for every partition, all embedding the IQN — a 30Gi LUN showed up as `/dev/sdc` plus `/dev/sdc1..3`). Filesystem creation (`mkfs.ext4 -F` / `mkfs.xfs -f`) is skipped when the device already carries a filesystem; block-mode publish bind-mounts onto a regular FILE (RHCOS kernel 6.12 rejects MS_BIND of a block device onto a directory with ENOTDIR).
+
+=== NVMe-oF/TCP (`driver/nvme.go`)
+
+Everything is plain sysfs/procfs file I/O — RHCOS nodes ship no nvme-cli:
+
+* Connect: write `trtype=tcp,traddr=...,trsvcid=...,nqn=...` to `/dev/nvme-fabrics`. This RHCOS kernel REJECTS the upstream-documented `trtype=` option name and accepts `transport=tcp`; the driver tries `trtype=` first and falls back to `transport=` so both kernel families work. Don't "fix" this to one form.
+* Wait: poll `/sys/class/nvme/*/subsysnqn` for a controller whose NQN matches (bounded wait, same pattern as the iSCSI path).
+* Device discovery: glob `/sys/class/block/{{ctrl}}n[0-9]*`, filter partitions (same `isPartition` helper), require the `/dev` node to exist (udev lag).
+* Disconnect: write `1` to `/sys/class/nvme/{{ctrl}}/delete_controller` (idempotent — a missing controller is success).
+
+The brief dual-attach window during KubeVirt live migration (target connects on NodeStage ~1s before the source releases on NodeUnstage ~10s later) is by design and E2E-verified benign — see AGENTS.md / README.md. Do not try to "fix" the overlap.
+
+== Management transport
+
+RouterOS access is pluggable (CR field `transport: ssh|api` / `MIKROTIK_TRANSPORT` env, default `ssh`): `sshTransport` runs the CLI commands above as SSH exec commands; `apiTransport` (`github.com/go-routeros/routeros/v3`, plaintext :8728 only) tokenizes the same CLI strings into API words (`where X="Y"` → `?X=Y` filters, `add` params → `=key=value`) and renders replies back into CLI-style text, so all parsers are unchanged. The `[find ...]`-in-remove form is rewritten driver-side for the API transport (print-query + per-`.id` delete). The shipped default stays `ssh` by policy (longest E2E-proven path) regardless of benchmark numbers — see `e2e/transport-perf/README.md`.
+
+== NFS
+
+The NFS transport (`protocol: nfs` StorageClass parameter, SC `mikrotik-rose-nfs`) makes a volume out of a **Btrfs subvolume on a pre-existing NFS-exported router filesystem** — no block device, no `/disk` entry, no RouterOS export-flag mutation anywhere in the provisioning path. The pool fs is a deployment choice via the CR (`nfsStorage` fs-label + `nfsExportRoot` mount-point); the code is pool-agnostic and never enables `nfs-sharing` or creates the pool itself.
+
+=== Controller sequences
+
+Fresh volume (capacity/idempotency check is **registry-only** — zero SSH commands when the registry answers; existence checks are fs-scoped compound filters because a bare `name=` filter matches across ALL btrfs filesystems):
+
+[source,routeros]
+----
+/disk/btrfs/subvolume/print where fs={{ nfsStorage }} name="{{ nfsSubvol }}"        # pool tree root exists?
+/disk/btrfs/subvolume/add fs={{ nfsStorage }} name="{{ nfsSubvol }}"               # ...if not (AlreadyExists tolerated)
+/disk/btrfs/subvolume/print where fs={{ nfsStorage }} name="{{ slot }}"             # volume subvolume exists?
+/disk/btrfs/subvolume/add fs={{ nfsStorage }} name="{{ nfsSubvol }}/{{ slot }}"     # ...if not
+----
+
+Clone (snapshot or volume source): the source-existence check keeps the historical **bare** `name=` shape (snapshot sources) or the unified `volumeExists` two-leg check (volume sources: disk-table leg empty for NFS sources, then the gated subvolume leg); the clone itself is provisioned on the pool fs, parented on the source's bare name:
+
+[source,routeros]
+----
+/disk/btrfs/subvolume/add fs={{ nfsStorage }} parent="{{ sourceBareName }}" name="{{ nfsSubvol }}/{{ slot }}" read-only=no
+----
+
+CreateSnapshot (fs detection is a single disk-table probe: empty answer + configured pool ⇒ NFS source; query error defaults to the `Storage` fs — the NFS branch is gated on a clean probe, never on an error):
+
+[source,routeros]
+----
+/disk/print detail where slot="{{ sourceSlot }}"                    # fs detection only; NO disk-table size for NFS sources
+/disk/btrfs/subvolume/print where fs={{ nfsStorage }} name="snapshots"
+/disk/btrfs/subvolume/add fs={{ nfsStorage }} name="{{ nfsSubvol }}/snapshots"   # ...if not
+/disk/btrfs/subvolume/print where fs={{ nfsStorage }} name="{{ slot }}"
+/disk/btrfs/subvolume/add fs={{ nfsStorage }} parent="{{ sourceSlot }}" name="{{ nfsSubvol }}/snapshots/{{ slot }}" read-only=yes
+----
+
+`SizeBytes` (CDI smart-clone restoreSize) comes from the capacity registry for NFS sources, with the disk-table probe as fallback for block sources. RO snapshot subvolumes export read-only over NFS (guest writes get EROFS), so read-only snapshot volumes work.
+
+DeleteVolume detection order: registry entry present ⇒ NFS (no disk probe at all); registry degraded ⇒ probe the disk table (no entry + pool configured ⇒ assume NFS). Teardown:
+
+[source,routeros]
+----
+/disk/btrfs/subvolume/remove [find fs={{ nfsStorage }} name="{{ slot }}"]     # BARE name inside find — never put slashes in a name= filter
+----
+
+DeleteSnapshot removes against the source fs tracked in the process-local `snapSources` map (defaulting to `Storage` for untracked snapshots). Accepted caveat: an NFS snapshot deleted after a controller restart issues the remove against the default fs and leaks the pool-fs subvolume; the startup reconcile heals registry drift but does not reclaim orphaned snapshot subvolumes.
+
+=== Capacity registry
+
+NFS volumes have no disk-table entry to query, so sizes are soft-accounted driver-side in the `MikrotikRoseCapacityRegistry` CR (`storage.mikrotik.com/v1`, default name `nfs-capacity`, override `MIKROTIK_REGISTRY_CR_NAME`; status subresource enabled). The controller `ensureCR()`s it at startup and runs a best-effort reconcile of observed subvolumes (`poolSubvolumeNames`: `print detail where fs=<label>`, anchored `name=` parse, `<...>` pseudo-entries excluded). It is observed state, **not a hard limit**: no enforcement beyond the CreateVolume capacity-mismatch check; outside a cluster (or with `MIKROTIK_CR_ENABLED=false`) accounting degrades to unknown-size and everything still works. RBAC is operator-only — the node DaemonSet deliberately has no registry access.
+
+=== Node-side attach
+
+NFS attach runs **before** target-name discovery and issues zero router commands: the mount source is `<PortalHost()>:/<nfsExportRoot>/<nfsSubvol path>` (error if `nfsExportRoot` is empty). Block-mode NFS is rejected loudly (`InvalidArgument`) at both NodeStage and NodePublish. Mount options are access-mode-aware: `MULTI_NODE_MULTI_WRITER`/`MULTI_NODE_SINGLE_WRITER` force `noac,actimeo=0,lookupcache=none`; other modes get kernel defaults (RouterOS serves NFS v4 only; the client's default 4.2 works, `vers=` is not pinned). A non-empty CR `nfsMountOptions` replaces the derived set entirely. `NodeGetVolumeStats` on an NFS mount returns filesystem-wide numbers (statfs semantics) — documented caveat, not a bug.
+
+`namesForSlot` treats an empty disk-table answer as cached empty state (saves one SSH query per NFS unstage; cache cleared on CR hot-reload), so a clean NFS NodeUnstage is a no-op with no router traffic.

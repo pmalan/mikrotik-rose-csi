@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mikrotik-csi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mikrotik-rose-csi-operator
+  namespace: mikrotik-csi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mikrotik-rose-csi-operator
+  namespace: mikrotik-csi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mikrotik-rose-csi-operator
+  template:
+    metadata:
+      labels:
+        app: mikrotik-rose-csi-operator
+    spec:
+      serviceAccountName: mikrotik-rose-csi-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001000000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      # Handles CreateVolume for WaitForFirstConsumer PVCs: watches Pending
+      # PVCs and calls back into the driver's controller service over the
+      # socket in the shared emptyDir volume below.
+      - name: csi-provisioner
+        image: registry.k8s.io/sig-storage/csi-provisioner:v6.4.1
+        args:
+        - --csi-address=/var/lib/csi/sockets/csi.sock
+        - --v=2
+        volumeMounts:
+        - name: socket-dir
+          mountPath: /var/lib/csi/sockets
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1001000000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      # Watches VolumeSnapshot/VolumeSnapshotContent objects and translates
+      # them into CSI CreateSnapshot/DeleteSnapshot calls on the driver's
+      # controller service over the same shared socket.
+      - name: csi-snapshotter
+        image: registry.k8s.io/sig-storage/csi-snapshotter:v8.7.1
+        args:
+        - --csi-address=/var/lib/csi/sockets/csi.sock
+        - --v=2
+        volumeMounts:
+        - name: socket-dir
+          mountPath: /var/lib/csi/sockets
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1001000000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      - name: operator
+        image: quay.io/pmalan_rhh/mikrotik-rose-csi:latest
+        args: ["controller"]
+        ports:
+        - containerPort: 8080
+          name: metrics
+        env:
+        - name: WATCH_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: OPERATOR_NAME
+          value: "mikrotik-rose-csi-operator"
+        # Non-root container cannot create /csi at the filesystem root; use
+        # the emptyDir socket dir that is already mounted.
+        - name: CSI_ENDPOINT
+          value: /var/lib/csi/sockets/csi.sock
+        # Driver config comes from the MikrotikRoseStorage CR
+        # (config/operator-config.yaml), which the driver watches and
+        # hot-reloads. No Secret/env mirror is used: the CR is the single
+        # source of truth. Env-based MIKROTIK_* vars remain supported as a
+        # bootstrap fallback (e.g. running the binary outside a cluster).
+        volumeMounts:
+        - name: socket-dir
+          mountPath: /var/lib/csi/sockets
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1001000000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      volumes:
+      - name: socket-dir
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mikrotik-rose-csi-operator-metrics
+  namespace: mikrotik-csi
+spec:
+  selector:
+    app: mikrotik-rose-csi-operator
+  ports:
+  - port: 8080
+    targetPort: 8080
+    name: metrics

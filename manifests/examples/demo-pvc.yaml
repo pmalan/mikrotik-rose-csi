@@ -1,0 +1,38 @@
+# Sample workload using the mikrotik-rose-iscsi StorageClass.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rose-demo-pvc
+  namespace: mikrotik-csi
+spec:
+  storageClassName: mikrotik-rose-iscsi
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rose-demo
+  namespace: mikrotik-csi
+spec:
+  containers:
+  - name: writer
+    image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+    command:
+    - /bin/sh
+    - -c
+    - |
+      echo "hello from $(hostname) at $(date)" > /data/hello.txt
+      echo "volume contents:"; ls -la /data; cat /data/hello.txt
+      sleep 3600
+    volumeMounts:
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: rose-demo-pvc
+  restartPolicy: Never

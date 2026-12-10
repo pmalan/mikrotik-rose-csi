@@ -1,0 +1,13 @@
+# Sample VolumeSnapshot using the mikrotik-rose-snapshotclass class.
+# Create a VolumeSnapshot first (see demo-pvc.yaml) named rose-demo-pvc,
+# then apply this to snapshot it. Deleting the VolumeSnapshot removes the
+# read-only Btrfs subvolume on the router (deletionPolicy: Delete).
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: rose-demo-snapshot
+  namespace: mikrotik-csi
+spec:
+  volumeSnapshotClassName: mikrotik-rose-snapshotclass
+  source:
+    persistentVolumeClaimName: rose-demo-pvc

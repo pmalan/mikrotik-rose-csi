@@ -1,0 +1,110 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mikrotik-rose-csi-operator-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  - services
+  - endpoints
+  - persistentvolumeclaims
+  - persistentvolumes
+  - events
+  verbs:
+  - '*'
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.k8s.io
+  resources:
+  - storageclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosestorages
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+# The capacity registry is controller-mode-only state (NFS volume capacity
+# accounting): the node SA (bound to mikrotik-rose-csi-driver-role in
+# rbac/csi-rbac.yaml) deliberately has NO access to it.
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosecapacityregistries
+  - mikrotikrosecapacityregistries/status
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  - daemonsets
+  - replicasets
+  verbs:
+  - '*'
+- apiGroups:
+  - csi.storage.k8s.io
+  resources:
+  - csidrivers
+  verbs:
+  - get
+  - list
+  - watch
+# Required by the csi-snapshotter sidecar: it watches VolumeSnapshot/
+# VolumeSnapshotContent objects and drives CreateSnapshot/DeleteSnapshot.
+- apiGroups:
+  - snapshot.storage.k8s.io
+  resources:
+  - volumesnapshots
+  - volumesnapshots/status
+  - volumesnapshotcontents
+  - volumesnapshotcontents/status
+  - volumesnapshotclasses
+  - volumesnapshotclasses/status
+  verbs:
+  - '*'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mikrotik-rose-csi-operator-rolebinding
+subjects:
+- kind: ServiceAccount
+  name: mikrotik-rose-csi-operator
+  namespace: mikrotik-csi
+roleRef:
+  kind: ClusterRole
+  name: mikrotik-rose-csi-operator-role
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,50 @@
+# Sample workload — iSCSI volumes (StorageClass mikrotik-rose-iscsi).
+#
+# Transport-agnostic: identical in examples/ssh/ and examples/api/.
+#
+# Classic RWO claim: the controller adds a file-backed disk to the router's
+# /disk table (iscsi-export=yes), the node plugin logs in via iscsiadm and
+# publishes the block device. The router's LUNs are RWX at the transport level
+# (multiple initiator sessions per LUN accepted), but RWO is the honest default
+# for a single-writer workload — see workload-nvme.yaml for the RWX demo.
+#
+# volumeMode defaults to Filesystem: the node plugin formats with the CR's
+# fsType (ext4) before mounting. Block mode also works on this class (the raw
+# LUN is handed to the workload unformatted).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rose-example-iscsi-pvc
+  namespace: mikrotik-csi
+spec:
+  storageClassName: mikrotik-rose-iscsi
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rose-example-iscsi
+  namespace: mikrotik-csi
+spec:
+  containers:
+  - name: writer
+    image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+    command:
+    - /bin/sh
+    - -c
+    - |
+      echo "hello from $(hostname) at $(date)" > /data/hello.txt
+      echo "volume contents:"; ls -la /data; cat /data/hello.txt
+      sleep 3600
+    volumeMounts:
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: rose-example-iscsi-pvc
+  restartPolicy: Never

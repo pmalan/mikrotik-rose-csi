@@ -1,0 +1,50 @@
+# Sample test VM for the NVMe-oF live-migration handoff test.
+# Requires the Block-mode root-disk PVC created by datavolume-nvme-clone.yaml.
+# NOTE: deliberately NO nodeSelector — pinning a VM template deadlocks the
+# cluster's kube-descheduler evacuations (README.md, Pitfalls #1).
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: vm-nvme-test
+  namespace: vms
+  labels:
+    app: vm-nvme-test
+spec:
+  runStrategy: RerunOnFailure
+  instancetype:
+    name: u1.medium
+  preference:
+    name: rhel.10
+  template:
+    metadata:
+      labels:
+        app: vm-nvme-test
+    spec:
+      architecture: amd64
+      domain:
+        devices:
+          disks:
+          - bootOrder: 1
+            name: rootdisk
+          - name: cloudinitdisk
+          interfaces:
+          - name: default
+            masquerade: {}
+        resources: {}
+      networks:
+      - name: default
+        pod: {}
+      volumes:
+      - name: rootdisk
+        persistentVolumeClaim:
+          claimName: vm-nvme-test-rootdisk
+      - name: cloudinitdisk
+        cloudInitNoCloud:
+          userData: |
+            #cloud-config
+            user: rhel
+            password: CHANGE_ME
+            chpasswd:
+              expire: false
+            ssh_authorized_keys:
+              - ssh-ed25519 AAAA... CHANGE_ME

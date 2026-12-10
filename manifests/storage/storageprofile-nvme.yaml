@@ -1,0 +1,37 @@
+# CDI StorageProfile for the mikrotik-rose-nvme StorageClass.
+#
+# CDI auto-generates a StorageProfile per StorageClass, matched BY NAME
+# (profile "mikrotik-rose-nvme" <-> SC "mikrotik-rose-nvme"). As with the
+# iSCSI profile, ship the validated spec declaratively so `oc apply -k
+# manifests/` is the deterministic restore path after any CDI-driven
+# regeneration (see storageprofile.yaml for the full rationale).
+#
+# Snapshot content is transport-independent, so the clone strategy matches the
+# iSCSI profile; snapshotClass points at the NVMe VolumeSnapshotClass.
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: StorageProfile
+metadata:
+  name: mikrotik-rose-nvme
+spec:
+  claimPropertySets:
+  - accessModes:
+    - ReadWriteMany
+    volumeMode: Block
+  - accessModes:
+    - ReadWriteOnce
+    volumeMode: Block
+  - accessModes:
+    - ReadWriteOnce
+    volumeMode: Filesystem
+  - accessModes:
+    - ReadOnlyMany
+    volumeMode: Block
+  - accessModes:
+    - ReadOnlyMany
+    volumeMode: Filesystem
+  # Same E2E-validated strategy as the iSCSI profile; CDI may regenerate
+  # this as "csi-snapshot".
+  cloneStrategy: snapshot
+  dataImportCronSourceFormat: pvc
+  # VolumeSnapshotClass shipped in snapshotclass-nvme.yaml.
+  snapshotClass: mikrotik-rose-nvme-snapshotclass

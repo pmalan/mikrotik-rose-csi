@@ -1,0 +1,41 @@
+# Single-shot deployment entrypoint for the Mikrotik ROSE CSI driver.
+#
+#   oc apply -k manifests/
+#
+# brings up the namespace, RBAC/SCC bindings, CRDs, the controller Deployment
+# AND the node DaemonSet on every worker node in one apply. kustomize's
+# built-in resource ordering places the Namespace first, and the list order
+# below preserves the apply order that was previously manual:
+# operator (ns+SA) -> crds -> rbac -> node DaemonSet -> config CRs.
+#
+# Driver configuration lives ONLY in the MikrotikRoseStorage CR
+# (config/operator-config.yaml); there is no Secret mirror. The driver
+# watches the CR in both modes and hot-reloads on change.
+#
+# Image tag pinning: the `images:` transformer below is the single source of
+# truth for the driver image tag (it overrides whatever tag the manifests
+# carry). `make release` rewrites the newTag after pushing a versioned image,
+# so the tag change in this file IS the rollout trigger — no `oc rollout
+# restart` needed, and rollback is just pointing newTag back at the previous
+# version.
+images:
+- name: quay.io/pmalan_rhh/mikrotik-rose-csi
+  newTag: v0.5.0
+resources:
+- operator/operator.yaml
+- crds/mikrotik-rose-storage-crd.yaml
+- crds/mikrotik-rose-capacity-registry-crd.yaml
+- rbac/role.yaml
+- rbac/csi-rbac.yaml
+- rbac/scc-nonroot-v2-rolebinding.yaml
+- storage/csi-driver.yaml
+- storage/storageclass.yaml
+- storage/storageclass-nvme.yaml
+- storage/storageclass-nfs.yaml
+- storage/snapshotclass.yaml
+- storage/snapshotclass-nvme.yaml
+- storage/storageprofile.yaml
+- storage/storageprofile-nvme.yaml
+- node/node-daemonset.yaml
+- config/operator-config.yaml
+- config/capacity-registry.yaml

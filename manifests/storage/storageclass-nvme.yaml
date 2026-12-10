@@ -1,0 +1,32 @@
+# StorageClass for NVMe-oF/TCP volumes from the Mikrotik ROSE CSI driver.
+#
+# This is the transport-selected sibling of storageclass.yaml (iSCSI): the
+# "protocol: nvme-tcp" parameter reaches the driver as a CreateVolume
+# parameter, which switches the RouterOS export flag to nvme-tcp-export=yes
+# and makes the node plugin connect via /dev/nvme-fabrics instead of
+# iscsiadm. The Btrfs subvolume layout (and therefore snapshots) is identical
+# for both transports — only the node-side attach path differs.
+#
+# RouterOS exposes each NVMe-oF/TCP-exported disk as its own subsystem with
+# NQN "nqn.2000-02.com.mikrotik:<slot>" on port 4420 (nvme-tcp-server-port).
+#
+# volumeBindingMode is deliberately Immediate, same as the iSCSI class (see
+# storageclass.yaml for the WFFC latency rationale).
+#
+# This class is intentionally NOT the cluster default: workloads must opt in
+# by naming it, so existing iSCSI PVCs are unaffected.
+#
+# allowVolumeExpansion: false mirrors storageclass.yaml — see the comment
+# there for the full rationale (RouterOS file disks are not expandable, and
+# CDI's filesystemOverhead must be set to 0 per-SC for fast snapshot clones;
+# the patch command is documented in storageclass.yaml).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mikrotik-rose-nvme
+provisioner: mikrotik-rose-csi
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+parameters:
+  protocol: nvme-tcp

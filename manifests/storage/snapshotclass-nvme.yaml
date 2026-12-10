@@ -1,0 +1,18 @@
+# VolumeSnapshotClass for NVMe-oF/TCP volumes (the transport-selected sibling
+# of snapshotclass.yaml).
+#
+# Snapshot content is transport-independent (a read-only Btrfs subvolume under
+# <subvol>/snapshots/<slot> either way); this class exists so NVMe workloads
+# have their own named snapshot class, matching the separate StorageClass and
+# CDI StorageProfile, and so snapshot deletion policy can diverge per transport
+# in the future without touching the iSCSI path.
+#
+# deletionPolicy: Delete maps VolumeSnapshot deletion to the driver's
+# DeleteSnapshot RPC, which removes the read-only Btrfs subvolume on the
+# router.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: mikrotik-rose-nvme-snapshotclass
+driver: mikrotik-rose-csi
+deletionPolicy: Delete
