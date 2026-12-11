@@ -31,7 +31,7 @@ metadata:
       ]
     capabilities: Basic Install
     containerImage: quay.io/pmalan_rhh/mikrotik-rose-operator:v0.0.1
-    createdAt: "2026-12-11T19:36:02Z"
+    createdAt: "2026-12-11T20:21:07Z"
     operators.operatorframework.io/builder: operator-sdk-v1.42.3
     operators.operatorframework.io/project_layout: go.kubebuilder.io/v4
   name: mikrotik-rose-operator.v0.0.1
@@ -213,7 +213,7 @@ spec:
   - name: Operator Image
     url: https://quay.io/repository/pmalan_rhh/mikrotik-rose-operator
   maintainers:
-  - email: pmalan@users.noreply.github.com
+  - email: pieter.s.malan@gmail.com
     name: pmalan
   maturity: alpha
   provider:

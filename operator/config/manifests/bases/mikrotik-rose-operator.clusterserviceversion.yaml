@@ -62,7 +62,7 @@ spec:
   - name: Operator Image
     url: https://quay.io/repository/pmalan_rhh/mikrotik-rose-operator
   maintainers:
-  - email: pmalan@users.noreply.github.com
+  - email: pieter.s.malan@gmail.com
     name: pmalan
   maturity: alpha
   provider:
