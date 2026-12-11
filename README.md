@@ -9,6 +9,8 @@ backed by a Mikrotik router's Btrfs filesystem, exported to nodes over **iSCSI**
   snapshots, provisioning) and `mikrotik-rose-csi node` (attach, format, mount
   on every worker node).
 - One-shot OpenShift deploy: `oc apply -k manifests/`.
+- Optional OLM install of the status-reporter operator: two `oc apply` commands
+  against a public catalog image on quay — no build step.
 - E2E-verified on RouterOS 7.25.2 + OpenShift 5 + KubeVirt, including NVMe-oF
   live-migration handoff with zero guest impact.
 
@@ -113,6 +115,36 @@ kubelet mount / block publish
    (`iscsi`, `nvme-tcp`, `nfs`): config CR, StorageClass, demo workload each.
    See `examples/README.md` (the CRs there are watched by name — applying one
    overwrites the live config).
+
+### Optional: install the status-reporter operator via OLM
+
+The [status-reporter operator](#status-reporter-operator) (config validator +
+router-reachability reporter for the `MikrotikRoseStorage` CR) ships as a
+pre-built, public catalog image on quay — end users install it with two
+commands, no build step:
+
+```bash
+oc apply -f operator/config/olm/catalogsource.yaml
+oc apply -f operator/config/olm/subscription.yaml   # installs into openshift-operators
+```
+
+That is the whole install: OLM pulls the catalog image, then installs the CRD,
+RBAC, and operator Deployment from the CSV (channel `alpha`, currently v0.0.1).
+Verify:
+
+```bash
+oc get csv -n openshift-operators | grep mikrotik-rose   # Succeeded
+oc get pods -n openshift-operators | grep mikrotik       # 1/1 Running
+oc get mikrotikrosestorage -A \
+  -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase'
+```
+
+The operator is independent of the driver stack above — it only writes CR
+`status` and never touches provisioning; it reports on any `MikrotikRoseStorage`
+CR (created by the deploy above or manually). If you applied the root
+kustomization, its CRD and the OLM-installed one are schema-equivalent by
+design; applying both is idempotent. To publish your own catalog version, see
+[Status-Reporter Operator](#status-reporter-operator) (Path B).
 
 ### Updating
 
