@@ -28,6 +28,7 @@ backed by a Mikrotik router's Btrfs filesystem, exported to nodes over **iSCSI**
   - [`volumeMode`: Block vs Filesystem](#volumemode-block-vs-filesystem)
   - [CDI `filesystemOverhead`](#cdi-filesystemoverhead)
 - [KubeVirt / OpenShift Notes](#kubevirt--openshift-notes)
+- [Status-Reporter Operator (validator + OLM install)](#status-reporter-operator)
 - [Deliberately Unsupported CSI Features](#deliberately-unsupported-csi-features)
 - [RouterOS Quirks (E2E-verified)](#routeros-quirks-e2e-verified)
 - [RouterOS Command Sequences](#routeros-command-sequences)
@@ -392,6 +393,83 @@ later) — both hosts legally hold the same subsystem meanwhile. Do not try to
   pods on workers. Don't add `node-role.kubernetes.io/worker` — it silently
   schedules zero pods on clusters lacking that label.
 
+## Status-Reporter Operator
+
+`operator/` is a **separate Go module** (its own `go.mod`, `replace` → root
+driver module) that watches the same `MikrotikRoseStorage` CRs the driver
+consumes, validates the config, probes router connectivity, and reports
+`status.phase` / `status.message` (`Valid` / `Invalid` / `Unreachable`). It is
+a pure observer: it never mutates spec and owns nothing beyond CR status — the
+driver's own watch loop (`driver/crconfig.go`) is independent and untouched.
+Its generated CRD shares the production CRD's name and is schema-equivalent by
+design; applying both is idempotent (last write wins).
+
+Two install paths exist; pick one:
+
+### Path A — standalone overlay (simplest)
+
+```bash
+cd operator && make deploy        # namespace mikrotik-rose-operator-system
+```
+
+Uses the pinned `OPERATOR_SDK_VERSION` (v1.42.3) toolchain and the
+`config/default` kustomization. The manager image is
+`quay.io/pmalan_rhh/mikrotik-rose-operator:v$(VERSION)`
+(`make docker-build` builds with context = repo root, then `make docker-push`).
+
+### Path B — self-hosted OLM (bundle + catalog)
+
+The full operator-sdk OLM flow, self-hosted on quay (no OperatorHub):
+
+```bash
+cd operator
+
+# 1. Generate + validate the bundle from config/ (CSV base lives in
+#    config/manifests/bases/; bundle/ is committed per operator-sdk convention)
+make bundle                          # runs `operator-sdk bundle validate`
+
+# 2. Build + push the bundle image
+make bundle-build bundle-push CONTAINER_TOOL=podman
+#    → quay.io/pmalan_rhh/mikrotik-rose-operator-bundle:v$(VERSION)
+
+# 3. Build + push the catalog image (opm packs the bundle into a sqlite index)
+make catalog-build catalog-push CONTAINER_TOOL=podman
+#    → quay.io/pmalan_rhh/mikrotik-rose-operator-catalog:v$(VERSION)
+
+# 4. Install into the cluster
+oc apply -f config/olm/catalogsource.yaml
+oc apply -f config/olm/subscription.yaml   # installs into openshift-operators
+```
+
+Verify:
+
+```bash
+oc get csv -n openshift-operators | grep mikrotik-rose   # Succeeded
+oc get pods -n openshift-operators | grep mikrotik       # 1/1 Running
+oc get lease -n openshift-operators | grep mikrotik      # leader lease held
+```
+
+A new version = bump `VERSION` in `operator/Makefile`, re-run steps 1–3, and
+edit the two `config/olm/` samples' image/tag references as needed. The channel
+is `alpha`; the operator watches cluster-wide (CSV installModes: own namespace,
+single namespace, all namespaces).
+
+OLM-path quirks (all E2E-verified on cluster "tnf", OCP 5):
+
+- **New quay repos are created PRIVATE by the first push.** Flip
+  `mikrotik-rose-operator-bundle` and `...-catalog` to public via the quay web
+  UI before OLM can pull them anonymously (the management API rejects
+  app-token creds for visibility changes).
+- **On OCP 5, CatalogSource/Subscription are served as
+  `operators.coreos.com/v1alpha1`** (not the historical v1alpha2) — the
+  shipped samples use that; adjust if your cluster serves something else.
+- **OLM copies the CSV into every managed namespace** (label
+  `olm.copiedFrom: openshift-operators`, phase `Succeeded`/`Copied`). Normal
+  for a global-OperatorGroup install, not pollution.
+- **Re-pushing the same tag does not always refresh a running catalog pod** —
+  the node's image cache wins over the new digest. Prune the image on the
+  catalog node (or bump the version) to force a re-pull.
+
 ## Deliberately Unsupported CSI Features
 
 Cross-checked against <https://kubernetes-csi.github.io> — these are intentional
@@ -518,6 +596,7 @@ multi-element name whose directory part does not exist):
 | `e2e/access-modes/run-test.sh` | RWO/RWX access modes against a live cluster, all three protocols (24/24 green; the NFS class checks the capacity registry for cleanup, since NFS volumes never appear in the router disk table) | `oc` + `jq` + `sshpass` |
 | `e2e/transport-perf/run-timing.sh` | Hot-patches the live CR `spec.transport` and times N PVC create→Bound→delete cycles per transport (reference benchmark, not a correctness gate) | live cluster + router |
 | `e2e/live-migration/` | Documents/runs the NVMe-oF live-migration handoff test (VMIM migration of a VM with a Block-mode NVMe root disk) | live cluster + KubeVirt |
+| `cd operator && make test-e2e` | Kind-based e2e for the status-reporter operator: installs the CRD + manager, asserts Valid/Invalid/Unreachable status phases on real CR edits | Docker/podman + `KUBECONFIG` pointed at an isolated Kind cluster (never production); `CERT_MANAGER_INSTALL_SKIP=true` |
 
 ## Building from Source
 
