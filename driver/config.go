@@ -149,7 +149,7 @@ func LoadConfig() (*Config, error) {
 		NFSMountOptions: os.Getenv("MIKROTIK_NFS_MOUNT_OPTIONS"),
 	}
 
-	normalizeConfig(cfg)
+	NormalizeConfig(cfg)
 
 	if _, err := NormalizeTransport(cfg.Transport); err != nil {
 		return nil, err

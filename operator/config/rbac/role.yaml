@@ -1,0 +1,22 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosestorages
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosestorages/status
+  verbs:
+  - get
+  - patch
+  - update

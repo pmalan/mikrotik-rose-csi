@@ -103,14 +103,14 @@ func applyCR(base *Config, obj *unstructured.Unstructured) *Config {
 		next.NVMeTCPPort = int(v)
 	}
 
-	normalizeConfig(&next)
+	NormalizeConfig(&next)
 	return &next
 }
 
-// normalizeConfig applies the same invariants LoadConfig enforces for env
+// NormalizeConfig applies the same invariants LoadConfig enforces for env
 // sourcing: TargetPortal falls back to host:3260 when unset, NVMeTCPPort
 // falls back to 4420, and Transport falls back to "ssh".
-func normalizeConfig(cfg *Config) {
+func NormalizeConfig(cfg *Config) {
 	if cfg.NVMeTCPPort <= 0 || cfg.NVMeTCPPort > 65535 {
 		cfg.NVMeTCPPort = defaultNVMeTCPPort
 	}

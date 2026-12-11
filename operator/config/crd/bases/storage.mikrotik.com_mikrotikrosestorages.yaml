@@ -1,0 +1,155 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
+  name: mikrotikrosestorages.storage.mikrotik.com
+spec:
+  group: storage.mikrotik.com
+  names:
+    kind: MikrotikRoseStorage
+    listKind: MikrotikRoseStorageList
+    plural: mikrotikrosestorages
+    singular: mikrotikrosestorage
+  scope: Namespaced
+  versions:
+  - name: v1
+    schema:
+      openAPIV3Schema:
+        description: MikrotikRoseStorage is the Schema for the mikrotikrosestorages
+          API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              MikrotikRoseStorageSpec defines the desired state of MikrotikRoseStorage.
+
+              The field set MUST stay aligned with the production CRD
+              (manifests/crds/mikrotik-rose-storage-crd.yaml) and with the merge
+              semantics of driver/crconfig.go's applyCR: the operator validates the
+              same CRs the CSI driver hot-reloads. Defaults here mirror the CRD's
+              `default:` markers so a locally-generated CRD and the shipped one agree.
+            properties:
+              fsType:
+                default: ext4
+                description: |-
+                  FSType is the filesystem type to use for volumes (ext4, ext3,
+                  ext2, or xfs).
+                type: string
+              host:
+                description: Host is the hostname or IP address of the Mikrotik router.
+                type: string
+              namePrefix:
+                default: ocp
+                description: NamePrefix is a prefix for volume/slot names.
+                type: string
+              nfsExportRoot:
+                description: |-
+                  NFSExportRoot is the router's MOUNT-POINT of the NFS-exported pool
+                  filesystem (the node-side mount source root).
+                type: string
+              nfsMountOptions:
+                description: |-
+                  NFSMountOptions replaces the access-mode-derived NFS mount options
+                  entirely when non-empty.
+                type: string
+              nfsStorage:
+                description: |-
+                  NFSStorage is the Btrfs filesystem LABEL of the pool filesystem
+                  that backs NFS volumes (StorageClass protocol: nfs). NOTE the label
+                  is not necessarily the disk name (on the reference router the
+                  physical disk sata2 carries fs-label "sata1").
+                type: string
+              nfsSubvol:
+                default: k8s-nfs-vols
+                description: |-
+                  NFSSubvol is the top-level subvolume tree for NFS volumes on the
+                  pool filesystem.
+                type: string
+              nvmeTCPPort:
+                default: 4420
+                description: NVMeTCPPort is the port for NVMe-oF/TCP connections.
+                maximum: 65535
+                minimum: 1
+                type: integer
+              password:
+                description: |-
+                  Password is the password for authenticating with the router.
+                  Required (like the production CRD); key-based auth is env-only in
+                  the driver and has no CR field.
+                type: string
+              port:
+                default: 22
+                description: Port is the port for the RouterOS management interface
+                  (SSH or API).
+                maximum: 65535
+                minimum: 1
+                type: integer
+              storage:
+                default: storage
+                description: Storage is the Btrfs filesystem label on the router.
+                type: string
+              subvol:
+                default: k8s-vols
+                description: Subvol is the base subvolume path for Kubernetes volumes.
+                type: string
+              targetPortal:
+                default: 10.0.1.1:3260
+                description: |-
+                  TargetPortal is the iSCSI target portal (host:port). The production
+                  CRD ships the sample value as a schema default; driver
+                  normalization derives host:3260 when it is empty.
+                type: string
+              transport:
+                default: ssh
+                description: |-
+                  Transport specifies the protocol used to talk to the router:
+                  "ssh" (default, the E2E-proven path) or "api" (RouterOS native
+                  API service on plaintext :8728).
+                enum:
+                - ssh
+                - api
+                type: string
+              user:
+                description: User is the username for authenticating with the router.
+                type: string
+            required:
+            - host
+            - password
+            - user
+            type: object
+          status:
+            description: MikrotikRoseStorageStatus defines the observed state of MikrotikRoseStorage.
+            properties:
+              message:
+                description: |-
+                  Message is a human-readable detail for the current phase (e.g. the
+                  validation error or the probe failure).
+                type: string
+              phase:
+                description: 'Phase is the validation verdict: Valid, Invalid, or
+                  Unreachable.'
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

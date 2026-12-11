@@ -1,0 +1,29 @@
+apiVersion: storage.mikrotik.com/v1
+kind: MikrotikRoseStorage
+metadata:
+  labels:
+    app.kubernetes.io/name: mikrotik-rose-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: mikrotik-rose-storage
+spec:
+  # RouterOS management access (the driver treats the CR as the source of
+  # truth; these sample values must be changed per deployment).
+  host: 10.0.1.1
+  port: 22
+  user: csi
+  password: CHANGE_ME
+  transport: ssh
+  # Block-protocol layout (StorageClass protocol: iscsi / nvme-tcp).
+  storage: storage
+  subvol: k8s-vols
+  namePrefix: ocp
+  targetPortal: 10.0.1.1:3260
+  nvmeTCPPort: 4420
+  fsType: ext4
+  # NFS protocol layout (StorageClass protocol: nfs). nfsStorage is the
+  # pool fs's BTRFS LABEL and nfsExportRoot its MOUNT-POINT — they are
+  # different strings by design on the reference router (label sata1 on
+  # physical disk sata2). Leave empty unless NFS volumes are used.
+  # nfsStorage: sata1
+  # nfsExportRoot: sata2
+  # nfsSubvol: k8s-nfs-vols
