@@ -1,0 +1,221 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    alm-examples: |-
+      [
+        {
+          "apiVersion": "storage.mikrotik.com/v1",
+          "kind": "MikrotikRoseStorage",
+          "metadata": {
+            "labels": {
+              "app.kubernetes.io/managed-by": "kustomize",
+              "app.kubernetes.io/name": "mikrotik-rose-operator"
+            },
+            "name": "mikrotik-rose-storage"
+          },
+          "spec": {
+            "fsType": "ext4",
+            "host": "10.0.1.1",
+            "namePrefix": "ocp",
+            "nvmeTCPPort": 4420,
+            "password": "CHANGE_ME",
+            "port": 22,
+            "storage": "storage",
+            "subvol": "k8s-vols",
+            "targetPortal": "10.0.1.1:3260",
+            "transport": "ssh",
+            "user": "csi"
+          }
+        }
+      ]
+    capabilities: Basic Install
+    containerImage: quay.io/pmalan_rhh/mikrotik-rose-operator:v0.0.1
+    createdAt: "2026-12-11T19:36:02Z"
+    operators.operatorframework.io/builder: operator-sdk-v1.42.3
+    operators.operatorframework.io/project_layout: go.kubebuilder.io/v4
+  name: mikrotik-rose-operator.v0.0.1
+  namespace: placeholder
+spec:
+  apiservicedefinitions: {}
+  customresourcedefinitions:
+    owned:
+    - description: MikrotikRoseStorage is the Schema for the mikrotikrosestorages
+        API.
+      displayName: Mikrotik Rose Storage
+      kind: MikrotikRoseStorage
+      name: mikrotikrosestorages.storage.mikrotik.com
+      version: v1
+  description: |
+    Validator and status reporter for Mikrotik ROSE Btrfs storage.
+
+    The operator watches MikrotikRoseStorage configuration CRs, validates them,
+    probes the RouterOS router, and reports the verdict in the CR's status
+    (phase: Valid / Invalid / Unreachable, with a human-readable message).
+
+    It is a companion to the Mikrotik Rose CSI driver (iSCSI, NVMe-oF/TCP and
+    NFS volume transports on MikroTik ROSE Btrfs): it never mutates the CR spec
+    and owns no cluster resources beyond the CR status subresource.
+  displayName: Mikrotik Rose Operator
+  icon:
+  - base64data: ""
+    mediatype: ""
+  install:
+    spec:
+      clusterPermissions:
+      - rules:
+        - apiGroups:
+          - storage.mikrotik.com
+          resources:
+          - mikrotikrosestorages
+          verbs:
+          - get
+          - list
+          - watch
+        - apiGroups:
+          - storage.mikrotik.com
+          resources:
+          - mikrotikrosestorages/status
+          verbs:
+          - get
+          - patch
+          - update
+        - apiGroups:
+          - authentication.k8s.io
+          resources:
+          - tokenreviews
+          verbs:
+          - create
+        - apiGroups:
+          - authorization.k8s.io
+          resources:
+          - subjectaccessreviews
+          verbs:
+          - create
+        serviceAccountName: mikrotik-rose-operator-controller-manager
+      deployments:
+      - label:
+          app.kubernetes.io/managed-by: kustomize
+          app.kubernetes.io/name: mikrotik-rose-operator
+          control-plane: controller-manager
+        name: mikrotik-rose-operator-controller-manager
+        spec:
+          replicas: 1
+          selector:
+            matchLabels:
+              app.kubernetes.io/name: mikrotik-rose-operator
+              control-plane: controller-manager
+          strategy: {}
+          template:
+            metadata:
+              annotations:
+                kubectl.kubernetes.io/default-container: manager
+              labels:
+                app.kubernetes.io/name: mikrotik-rose-operator
+                control-plane: controller-manager
+            spec:
+              containers:
+              - args:
+                - --metrics-bind-address=:8443
+                - --leader-elect
+                - --health-probe-bind-address=:8081
+                command:
+                - /manager
+                image: quay.io/pmalan_rhh/mikrotik-rose-operator:v0.0.1
+                livenessProbe:
+                  httpGet:
+                    path: /healthz
+                    port: 8081
+                  initialDelaySeconds: 15
+                  periodSeconds: 20
+                name: manager
+                readinessProbe:
+                  httpGet:
+                    path: /readyz
+                    port: 8081
+                  initialDelaySeconds: 5
+                  periodSeconds: 10
+                resources:
+                  limits:
+                    cpu: 500m
+                    memory: 128Mi
+                  requests:
+                    cpu: 10m
+                    memory: 64Mi
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities:
+                    drop:
+                    - ALL
+              securityContext:
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+              serviceAccountName: mikrotik-rose-operator-controller-manager
+              terminationGracePeriodSeconds: 10
+      permissions:
+      - rules:
+        - apiGroups:
+          - ""
+          resources:
+          - configmaps
+          verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+        - apiGroups:
+          - coordination.k8s.io
+          resources:
+          - leases
+          verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+        - apiGroups:
+          - ""
+          resources:
+          - events
+          verbs:
+          - create
+          - patch
+        serviceAccountName: mikrotik-rose-operator-controller-manager
+    strategy: deployment
+  installModes:
+  - supported: false
+    type: OwnNamespace
+  - supported: false
+    type: SingleNamespace
+  - supported: false
+    type: MultiNamespace
+  - supported: true
+    type: AllNamespaces
+  keywords:
+  - storage
+  - btrfs
+  - mikrotik
+  - routeros
+  - iscsi
+  - nvme
+  - nfs
+  - csi
+  - validation
+  links:
+  - name: Source Repository
+    url: https://github.com/pmalan/mikrotik-rose-csi
+  - name: Operator Image
+    url: https://quay.io/repository/pmalan_rhh/mikrotik-rose-operator
+  maintainers:
+  - email: pmalan@users.noreply.github.com
+    name: pmalan
+  maturity: alpha
+  provider:
+    name: pmalan
+  version: 0.0.1

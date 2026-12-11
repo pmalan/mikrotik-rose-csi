@@ -1,0 +1,17 @@
+# Subscription for the self-hosted Mikrotik Rose Operator catalog.
+#
+# Install order: catalogsource.yaml first (needs the catalog image to be
+# public on quay), then this file. On OpenShift the openshift-operators
+# namespace carries the global OperatorGroup, which resolves the CSV's
+# AllNamespaces install mode. On plain Kubernetes / Kind, create an
+# OperatorGroup in the target namespace first.
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: mikrotik-rose-operator
+  namespace: openshift-operators
+spec:
+  channel: alpha
+  name: mikrotik-rose-operator
+  source: mikrotik-rose-catalog
+  sourceNamespace: openshift-marketplace

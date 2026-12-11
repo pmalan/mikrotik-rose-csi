@@ -1,0 +1,70 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    alm-examples: '[{"apiVersion":"storage.mikrotik.com/v1","kind":"MikrotikRoseStorage","metadata":{"name":"mikrotik-rose-storage","namespace":"mikrotik-csi"},"spec":{"host":"10.0.1.1","port":22,"user":"csi","password":"CHANGE_ME","transport":"ssh","storage":"storage","subvol":"k8s-vols","namePrefix":"ocp","targetPortal":"10.0.1.1:3260","nvmeTCPPort":4420,"fsType":"ext4"}}]'
+    capabilities: Basic Install
+    containerImage: quay.io/pmalan_rhh/mikrotik-rose-operator:v0.0.1
+    createdAt: "2026-12-11T00:00:00Z"
+    operators.operatorframework.io/builder: operator-sdk-v1.42.3
+  name: mikrotik-rose-operator.v0.0.0
+  namespace: placeholder
+spec:
+  apiservicedefinitions: {}
+  customresourcedefinitions:
+    owned:
+    - description: MikrotikRoseStorage is the Schema for the mikrotikrosestorages
+        API.
+      displayName: Mikrotik Rose Storage
+      kind: MikrotikRoseStorage
+      name: mikrotikrosestorages.storage.mikrotik.com
+      version: v1
+  description: |
+    Validator and status reporter for Mikrotik ROSE Btrfs storage.
+
+    The operator watches MikrotikRoseStorage configuration CRs, validates them,
+    probes the RouterOS router, and reports the verdict in the CR's status
+    (phase: Valid / Invalid / Unreachable, with a human-readable message).
+
+    It is a companion to the Mikrotik Rose CSI driver (iSCSI, NVMe-oF/TCP and
+    NFS volume transports on MikroTik ROSE Btrfs): it never mutates the CR spec
+    and owns no cluster resources beyond the CR status subresource.
+  displayName: Mikrotik Rose Operator
+  icon:
+  - base64data: ""
+    mediatype: ""
+  install:
+    spec:
+      deployments: null
+    strategy: ""
+  installModes:
+  - supported: false
+    type: OwnNamespace
+  - supported: false
+    type: SingleNamespace
+  - supported: false
+    type: MultiNamespace
+  - supported: true
+    type: AllNamespaces
+  keywords:
+  - storage
+  - btrfs
+  - mikrotik
+  - routeros
+  - iscsi
+  - nvme
+  - nfs
+  - csi
+  - validation
+  links:
+  - name: Source Repository
+    url: https://github.com/pmalan/mikrotik-rose-csi
+  - name: Operator Image
+    url: https://quay.io/repository/pmalan_rhh/mikrotik-rose-operator
+  maintainers:
+  - email: pmalan@users.noreply.github.com
+    name: pmalan
+  maturity: alpha
+  provider:
+    name: pmalan
+  version: 0.0.0

@@ -1,0 +1,19 @@
+# CatalogSource for the self-hosted Mikrotik Rose Operator catalog.
+#
+# The catalog image is built by `make catalog-build catalog-push` (operator/),
+# which wraps the bundle image produced by `make bundle bundle-push`.
+#
+# On OpenShift, apply this in the marketplace namespace OLM watches:
+#   oc apply -f catalogsource.yaml          (namespace: openshift-marketplace)
+# On plain Kubernetes / Kind, any namespace OLM watches works (the sample
+# Subscription below installs into "operators", matching the OLM quickstart).
+apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: mikrotik-rose-catalog
+  namespace: openshift-marketplace
+spec:
+  displayName: Mikrotik Rose Operator
+  image: quay.io/pmalan_rhh/mikrotik-rose-operator-catalog:v0.0.1
+  publisher: pmalan
+  sourceType: grpc

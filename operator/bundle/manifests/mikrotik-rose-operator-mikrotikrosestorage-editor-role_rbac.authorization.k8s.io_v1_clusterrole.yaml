@@ -1,0 +1,27 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  creationTimestamp: null
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: mikrotik-rose-operator
+  name: mikrotik-rose-operator-mikrotikrosestorage-editor-role
+rules:
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosestorages
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - storage.mikrotik.com
+  resources:
+  - mikrotikrosestorages/status
+  verbs:
+  - get
